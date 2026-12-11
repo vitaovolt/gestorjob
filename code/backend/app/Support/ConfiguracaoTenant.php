@@ -10,7 +10,7 @@ class ConfiguracaoTenant
         'gerente_cria_usuarios' => true,
         'colaborador_cria_tarefas' => false,
         'gerente_exclui_tarefas' => false,
-        'timer_ao_abrir' => false,
+        'timer_ao_abrir' => true,
         'notif_email' => true,
         'notif_in_app' => true,
         'digest_diario' => false,

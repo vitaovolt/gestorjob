@@ -73,6 +73,7 @@ export default async function globalSetup() {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
+    env: { ...process.env, ANEXOS_DISK: 'local' },
   })
   child.unref()
   await aguardarHealth('http://127.0.0.1:8000/api/v1/health')

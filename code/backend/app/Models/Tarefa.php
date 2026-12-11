@@ -53,7 +53,7 @@ class Tarefa extends Model
 
     public function scopeAbertas($query)
     {
-        return $query->whereNotIn('status', ['aprovado', 'concluido']);
+        return $query->whereNotIn('tarefas.status', ['aprovado', 'concluido']);
     }
 
     public function visivelPara(User $user): bool
@@ -92,11 +92,11 @@ class Tarefa extends Model
     {
         if ($visao === 'atrasadas') {
             return $query->abertas()
-                ->whereNotNull('prazo_em')
-                ->where('prazo_em', '<', now());
+                ->whereNotNull('tarefas.prazo_em')
+                ->where('tarefas.prazo_em', '<', now());
         }
         if ($visao === 'agendadas') {
-            return $query->whereDate('inicio_em', '>', now()->toDateString());
+            return $query->whereDate('tarefas.inicio_em', '>', now()->toDateString());
         }
 
         return $query;
@@ -119,7 +119,9 @@ class Tarefa extends Model
 
     public function responsaveis(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'tarefa_responsaveis')->withTimestamps();
+        return $this->belongsToMany(User::class, 'tarefa_responsaveis')
+            ->withTimestamps()
+            ->withPivot('entregue_em');
     }
 
     public function checklistItens(): HasMany

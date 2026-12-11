@@ -20,6 +20,8 @@ class Notificacao extends Model
 
     public const TIPO_TAREFA_ENTREGUE = 'tarefa_entregue';
 
+    public const TIPO_PARTE_ENTREGUE = 'parte_entregue';
+
     public const TIPO_CHECKLIST_ITEM = 'checklist_item';
 
     protected $table = 'notificacoes';

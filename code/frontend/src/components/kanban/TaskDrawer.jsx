@@ -5,6 +5,7 @@ import {
   deleteAnexo,
   deleteTarefa,
   downloadAnexo,
+  entregarParte,
   iniciarTimer,
   mensagemErroUploadAnexo,
   pausarTimer,
@@ -25,6 +26,7 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
   const actingRef = useRef(false)
   const [busy, setBusy] = useState('')
   const [confirmarExcluir, setConfirmarExcluir] = useState(false)
+  const [justificativa, setJustificativa] = useState('')
   const [alvoAnexo, setAlvoAnexo] = useState(null)
   const [comentario, setComentario] = useState('')
   const podeExcluir = temPermissao(user, 'excluir_tarefas')
@@ -76,6 +78,7 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
       setBusy('')
       const raw =
         err.response?.data?.errors?.fase?.[0] ||
+        err.response?.data?.errors?.entregar?.[0] ||
         err.response?.data?.message ||
         ''
       const msg =
@@ -110,19 +113,27 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
     run(`check-${item.id}`, () => atualizarChecklist(tarefa.id, item.id, feito), 'Checklist atualizado')
   }
 
+  function onEntregar() {
+    run('entregar', () => entregarParte(tarefa.id), 'Sua parte foi entregue')
+  }
+
   async function onExcluir() {
-    if (actingRef.current || !tarefa) return
+    const motivo = justificativa.trim()
+    if (actingRef.current || !tarefa || !motivo) return
     actingRef.current = true
     setBusy('excluir')
     try {
-      await deleteTarefa(tarefa.id)
+      await deleteTarefa(tarefa.id, motivo)
       showToast('Tarefa excluída')
       onExcluida(tarefa.id)
     } catch (err) {
       actingRef.current = false
       setBusy('')
       setConfirmarExcluir(false)
-      const msg = err.response?.data?.message || 'Não foi possível excluir.'
+      const msg =
+        err.response?.data?.errors?.justificativa?.[0] ||
+        err.response?.data?.message ||
+        'Não foi possível excluir.'
       showToast(msg, 'erro')
       return
     }
@@ -205,6 +216,10 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
 
   const itens = tarefa.checklist_itens || []
   const feitos = itens.filter((i) => i.feito).length
+  const responsaveis = tarefa.responsaveis || []
+  const eu = responsaveis.find((pessoa) => pessoa.id === user?.id)
+  const jaEntreguei = Boolean(eu?.pivot?.entregue_em)
+  const podeEntregar = podeOperar && Boolean(eu)
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/25" data-testid="drawer-root">
@@ -222,13 +237,28 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
           </button>
         </header>
 
-        <div className="grid min-h-0 flex-1 gap-4 overflow-auto p-4 md:grid-cols-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
           <section>
-            <h2 className="m-0 text-sm font-extrabold text-[var(--moss)]">Execução</h2>
+            <p className="m-0 text-xs font-bold text-[var(--muted)]">Status</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <span className="rounded-full bg-[var(--moss-soft)] px-2 py-1 text-xs font-bold text-[var(--moss)]">
-                {COLUNAS.find((c) => c.id === tarefa.status)?.label}
-              </span>
+              {COLUNAS.map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  data-testid={`mover-${col.id}`}
+                  disabled={Boolean(busy) || tarefa.status === col.id}
+                  onClick={() => onMover(col.id)}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold disabled:opacity-50 ${
+                    tarefa.status === col.id
+                      ? 'bg-[var(--moss)] text-white'
+                      : 'border border-[var(--line)] bg-white text-[var(--moss)]'
+                  }`}
+                >
+                  {busy === `move-${col.id}` ? 'Processando…' : col.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
               <span className="rounded-full bg-[var(--orange-soft)] px-2 py-1 text-xs font-bold text-[var(--orange)]">
                 {PRIORIDADE_LABEL[tarefa.prioridade] || tarefa.prioridade}
               </span>
@@ -239,11 +269,19 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
                 <span className="rounded-full bg-[var(--moss-soft)] px-2 py-1 text-xs font-bold text-[var(--moss)]">Recorrente</span>
               ) : null}
             </div>
+          </section>
 
-            <p className="mt-4 mb-2 text-xs font-bold text-[var(--muted)]">Timer</p>
+          <section className="rounded-[10px] border border-[var(--line)] p-3 text-sm">
+            <p className="m-0 text-xs font-bold text-[var(--muted)]">Cliente</p>
+            <p className="mt-1 mb-0"><strong>{tarefa.cliente?.nome_fantasia || '—'}</strong></p>
+            <p className="mt-1 mb-0 text-[var(--muted)]">Serviço: {tarefa.servico?.nome || '—'}</p>
+          </section>
+
+          <section>
+            <p className="mb-2 text-xs font-bold text-[var(--muted)]">Tempo</p>
             <div
               data-testid="timer-display"
-              className={`mb-3 rounded-[12px] border-2 p-3 ${
+              className={`rounded-[12px] border-2 p-3 ${
                 aberto
                   ? 'border-[var(--orange)] bg-[var(--orange-soft)]'
                   : 'border-[var(--line)] bg-white'
@@ -293,130 +331,43 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
                   </button>
                 )}
               </div>
-              <p className="mt-1 mb-0 text-xs text-[var(--muted)]">
-                {aberto
-                  ? 'O tempo está sendo apontado nesta fase.'
-                  : faseAtual
-                    ? 'Play retoma esta fase. Outra fase começa do zero.'
-                    : 'Clique numa fase abaixo para começar a contar.'}
-              </p>
-            </div>
-            <p className="mt-2 mb-2 text-xs font-bold text-[var(--muted)]">Fase do timer</p>
-            <div className="flex flex-wrap gap-2">
-              {FASES_TIMER.map((fase) => (
-                <button
-                  key={fase.id}
-                  type="button"
-                  data-testid={`fase-${fase.id}`}
-                  disabled={Boolean(busy)}
-                  onClick={() => onFase(fase.id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
-                    faseAtual === fase.id && aberto
-                      ? 'bg-[var(--orange)] text-white'
-                      : faseAtual === fase.id
-                        ? 'border-2 border-[var(--orange)] bg-white text-[var(--orange)]'
-                        : 'border border-[var(--line)] bg-white text-[var(--moss)]'
-                  }`}
-                >
-                  {busy === `fase-${fase.id}` ? 'Processando…' : fase.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 rounded-[10px] border border-[var(--line)] p-3">
-              <p className="m-0 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">
-                Checklist {feitos}/{itens.length}
-              </p>
-              <ul className="mt-2 m-0 list-none p-0">
-                {itens.map((item) => (
-                  <li key={item.id} className="py-1">
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(item.feito)}
-                        disabled={Boolean(busy)}
-                        onChange={(e) => onCheck(item, e.target.checked)}
-                      />
-                      {item.titulo}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {tarefa.briefing ? (
-              <div className="mt-4 rounded-[10px] border border-[var(--line)] p-3 text-sm text-[var(--muted)]">
-                <p className="m-0 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">Briefing</p>
-                <p className="mt-2 mb-0">{tarefa.briefing}</p>
-              </div>
-            ) : null}
-
-            <div className="mt-4 rounded-[10px] border border-[var(--line)] p-3" data-testid="timeline-comentarios">
-              <p className="m-0 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">
-                Comentários / timeline
-              </p>
-              <ul className="mt-2 m-0 max-h-48 list-none space-y-2 overflow-auto p-0">
-                {comentarios.length === 0 ? (
-                  <li className="text-sm text-[var(--muted)]">Nada por aqui ainda.</li>
-                ) : (
-                  comentarios.map((item) => (
-                    <li key={item.id} className="text-sm">
-                      <strong className="text-[var(--moss)]">{item.autor || '—'}</strong>
-                      <span className="text-[var(--muted)]"> · {item.corpo}</span>
-                    </li>
-                  ))
-                )}
-              </ul>
-              {podeComentar ? (
-                <form onSubmit={onComentar} className="mt-3 flex gap-2">
-                  <input
-                    value={comentario}
-                    onChange={(e) => setComentario(e.target.value)}
-                    data-testid="comentario-input"
-                    placeholder="Escrever comentário…"
-                    className="min-w-0 flex-1 rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
-                    disabled={Boolean(busy)}
-                  />
-                  <button
-                    type="submit"
-                    data-testid="comentario-enviar"
-                    disabled={Boolean(busy) || !comentario.trim()}
-                    className="rounded-lg bg-[var(--moss)] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
-                  >
-                    {busy === 'comentario' ? '…' : 'Enviar'}
-                  </button>
-                </form>
-              ) : null}
             </div>
           </section>
 
           <section>
-            <h2 className="m-0 text-sm font-extrabold text-[var(--moss)]">Contexto</h2>
-            <div className="mt-2 rounded-[10px] border border-[var(--line)] p-3 text-sm">
-              <p>Cliente: <strong>{tarefa.cliente?.nome_fantasia || '—'}</strong></p>
-              <p>Serviço: {tarefa.servico?.nome || '—'}</p>
+            <p className="mb-2 text-xs font-bold text-[var(--muted)]">Responsáveis</p>
+            <div className="flex flex-wrap gap-2" data-testid="drawer-responsaveis">
+              {responsaveis.length === 0 ? (
+                <span className="text-sm text-[var(--muted)]">Ninguém alocado.</span>
+              ) : (
+                responsaveis.map((pessoa) => {
+                  const entregue = Boolean(pessoa.pivot?.entregue_em)
+                  return (
+                    <span
+                      key={pessoa.id}
+                      data-testid={`responsavel-${pessoa.id}`}
+                      data-entregue={entregue ? 'sim' : 'nao'}
+                      className={`rounded-full border px-3 py-1 text-sm font-extrabold ${
+                        entregue
+                          ? 'border-[#1b7f4a] bg-[#e7f6ee] text-[#146c3e]'
+                          : 'border-[var(--line)] text-[var(--moss)]'
+                      }`}
+                    >
+                      {pessoa.name}
+                    </span>
+                  )
+                })
+              )}
             </div>
+          </section>
 
-            {verFinanceiro ? (
-              <div
-                className="mt-4 rounded-[10px] border border-[var(--orange)] bg-[var(--orange-soft)] p-3"
-                data-testid="custo-acumulado"
-              >
-                <p className="m-0 text-[0.7rem] font-extrabold tracking-wide text-[var(--moss)]">CUSTO ACUMULADO</p>
-                <p className="mt-1 mb-0 text-2xl font-extrabold text-[var(--moss)]">
-                  {formatarBRL(tarefa.custo_acumulado ?? 0)}
-                </p>
-                <p className="mt-1 mb-0 text-sm text-[var(--muted)]">
-                  {Number(tarefa.horas_acumuladas ?? 0).toLocaleString('pt-BR')} h apontadas
-                </p>
-              </div>
-            ) : (
-              <div className="mt-4 rounded-[10px] border border-[var(--line)] p-3 text-sm text-[var(--muted)]">
-                Custo oculto para este perfil.
-              </div>
-            )}
+          <section className="rounded-[10px] border border-[var(--line)] p-3 text-sm">
+            <p className="m-0 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">Briefing</p>
+            <p className="mt-2 mb-0 whitespace-pre-wrap text-[var(--ink)]">{tarefa.briefing || 'Sem briefing.'}</p>
+          </section>
 
-            <p className="mt-4 mb-2 text-xs font-bold text-[var(--muted)]">Anexos</p>
+          <section>
+            <p className="mb-2 text-xs font-bold text-[var(--muted)]">Anexos</p>
             <div className="rounded-[10px] border border-[var(--line)] p-3" data-testid="lista-anexos">
               {(tarefa.anexos || []).length === 0 ? (
                 <p className="m-0 text-sm text-[var(--muted)]">Nenhum arquivo ainda.</p>
@@ -468,47 +419,146 @@ export default function TaskDrawer({ tarefa, onClose, onAtualizada, onExcluida }
                 </div>
               ) : null}
             </div>
-            <p className="mt-4 mb-2 text-xs font-bold text-[var(--muted)]">Mover status</p>
-            <div className="flex flex-wrap gap-2">
-              {COLUNAS.map((col) => (
-                <button
-                  key={col.id}
-                  type="button"
-                  data-testid={`mover-${col.id}`}
-                  disabled={Boolean(busy) || tarefa.status === col.id}
-                  onClick={() => onMover(col.id)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold disabled:opacity-50 ${
-                    tarefa.status === col.id
-                      ? 'bg-[var(--moss)] text-white'
-                      : 'border border-[var(--line)] bg-white text-[var(--moss)]'
-                  }`}
-                >
-                  {busy === `move-${col.id}` ? 'Processando…' : col.label}
-                </button>
-              ))}
+          </section>
+
+          <section className="space-y-4 border-t border-[var(--line)] pt-4 text-sm">
+            <div>
+              <p className="mb-2 text-xs font-bold text-[var(--muted)]">Fase do timer</p>
+              <div className="flex flex-wrap gap-2">
+                {FASES_TIMER.map((fase) => (
+                  <button
+                    key={fase.id}
+                    type="button"
+                    data-testid={`fase-${fase.id}`}
+                    disabled={Boolean(busy)}
+                    onClick={() => onFase(fase.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
+                      faseAtual === fase.id && aberto
+                        ? 'bg-[var(--orange)] text-white'
+                        : faseAtual === fase.id
+                          ? 'border-2 border-[var(--orange)] bg-white text-[var(--orange)]'
+                          : 'border border-[var(--line)] bg-white text-[var(--moss)]'
+                    }`}
+                  >
+                    {busy === `fase-${fase.id}` ? 'Processando…' : fase.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            {podeExcluir ? (
-              <div className="mt-6">
-                <button
-                  type="button"
-                  data-testid="excluir-tarefa"
-                  disabled={Boolean(busy)}
-                  onClick={() => setConfirmarExcluir(true)}
-                  className="rounded-lg border border-[#f3c4c0] px-3 py-2 text-xs font-extrabold text-[#b42318] hover:bg-[#fdecea] disabled:opacity-50"
-                >
-                  Excluir tarefa
-                </button>
+
+            <div className="rounded-[10px] border border-[var(--line)] p-3">
+              <p className="m-0 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">
+                Checklist {feitos}/{itens.length}
+              </p>
+              <ul className="mt-2 m-0 list-none p-0">
+                {itens.map((item) => (
+                  <li key={item.id} className="py-1">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(item.feito)}
+                        disabled={Boolean(busy)}
+                        onChange={(e) => onCheck(item, e.target.checked)}
+                      />
+                      {item.titulo}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="rounded-[10px] border border-[var(--line)] p-3" data-testid="timeline-comentarios">
+              <p className="m-0 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">
+                Comentários
+              </p>
+              <ul className="mt-2 m-0 max-h-48 list-none space-y-2 overflow-auto p-0">
+                {comentarios.length === 0 ? (
+                  <li className="text-sm text-[var(--muted)]">Nada por aqui ainda.</li>
+                ) : (
+                  comentarios.map((item) => (
+                    <li key={item.id} className="text-sm">
+                      <strong className="text-[var(--moss)]">{item.autor || '—'}</strong>
+                      <span className="text-[var(--muted)]"> · {item.corpo}</span>
+                    </li>
+                  ))
+                )}
+              </ul>
+              {podeComentar ? (
+                <form onSubmit={onComentar} className="mt-3 flex gap-2">
+                  <input
+                    value={comentario}
+                    onChange={(e) => setComentario(e.target.value)}
+                    data-testid="comentario-input"
+                    placeholder="Escrever comentário…"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
+                    disabled={Boolean(busy)}
+                  />
+                  <button
+                    type="submit"
+                    data-testid="comentario-enviar"
+                    disabled={Boolean(busy) || !comentario.trim()}
+                    className="rounded-lg bg-[var(--moss)] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                  >
+                    {busy === 'comentario' ? '…' : 'Enviar'}
+                  </button>
+                </form>
+              ) : null}
+            </div>
+
+            {verFinanceiro ? (
+              <div
+                className="rounded-[10px] border border-[var(--line)] p-3"
+                data-testid="custo-acumulado"
+              >
+                <p className="m-0 text-[0.7rem] font-extrabold tracking-wide text-[var(--muted)]">CUSTO ACUMULADO</p>
+                <p className="mt-1 mb-0 text-xl font-extrabold text-[var(--moss)]">
+                  {formatarBRL(tarefa.custo_acumulado ?? 0)}
+                </p>
+                <p className="mt-1 mb-0 text-sm text-[var(--muted)]">
+                  {Number(tarefa.horas_acumuladas ?? 0).toLocaleString('pt-BR')} h apontadas
+                </p>
               </div>
             ) : null}
           </section>
+
+          <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-4">
+            {podeEntregar ? (
+              <button
+                type="button"
+                data-testid="entregar-parte"
+                disabled={Boolean(busy) || jaEntreguei}
+                onClick={onEntregar}
+                className="rounded-lg bg-[var(--orange)] px-4 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+              >
+                {busy === 'entregar' ? 'Processando…' : jaEntreguei ? 'Parte entregue' : 'Entregar'}
+              </button>
+            ) : null}
+            {podeExcluir ? (
+              <button
+                type="button"
+                data-testid="excluir-tarefa"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  setJustificativa('')
+                  setConfirmarExcluir(true)
+                }}
+                className="rounded-lg border border-[#f3c4c0] px-4 py-2 text-sm font-extrabold text-[#b42318] hover:bg-[#fdecea] disabled:opacity-50"
+              >
+                Excluir tarefa
+              </button>
+            ) : null}
+          </div>
         </div>
       </aside>
       {confirmarExcluir ? (
         <ConfirmarExcluir
           titulo={`Excluir ${tarefa.titulo}?`}
-          texto="Só funciona se a tarefa não tiver horas apontadas. O checklist some junto."
+          texto="Escreva o motivo. Sem isso a tarefa não sai. Hora já apontada continua no histórico."
           confirmarLabel="Excluir tarefa"
           processando={busy === 'excluir'}
+          justificativa={justificativa}
+          onJustificativa={setJustificativa}
+          exigirJustificativa
           onCancelar={() => setConfirmarExcluir(false)}
           onConfirmar={onExcluir}
         />

@@ -16,6 +16,7 @@ test('anexa arquivo no drawer da tarefa e remove', async ({ page }) => {
   await entrarComoMariana(page)
   await page.getByTestId('coluna-execucao').getByText('Reels — Cliente Educ').click()
   await expect(page.getByTestId('drawer-root')).toBeVisible()
+  await expect(page.getByTestId('timer-display')).toContainText('Rodando')
   await expect(page.getByTestId('lista-anexos')).toContainText('Nenhum arquivo ainda.')
 
   await page.getByTestId('anexo-arquivo').setInputFiles(fixture)
@@ -37,6 +38,7 @@ test('rejeita qualquer arquivo fora da allowlist', async ({ page }) => {
   await entrarComoMariana(page)
   await page.getByTestId('coluna-execucao').getByText('Reels — Cliente Educ').click()
   await expect(page.getByTestId('drawer-root')).toBeVisible()
+  await expect(page.getByTestId('timer-display')).toContainText('Rodando')
 
   for (const arquivo of FORA_DA_LISTA) {
     await page.getByTestId('anexo-arquivo').setInputFiles({

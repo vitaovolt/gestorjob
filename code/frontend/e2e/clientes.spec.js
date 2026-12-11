@@ -22,7 +22,7 @@ test('CRUD de cliente na tela', async ({ page }) => {
   await expect(page.getByTestId('cliente-fee')).toHaveValue('1.500,00')
   await page.getByRole('button', { name: 'Salvar cliente' }).click()
 
-  await expect(page.getByTestId('toast')).toContainText('Cliente criado')
+  await expect(page.getByTestId('toast')).toContainText('Cliente e fornecedor criado')
   await expect(page.getByTestId('lista-clientes').getByText('Studio Pixel')).toBeVisible()
   await expect(page.getByTestId('lista-clientes').locator('tr', { hasText: 'Studio Pixel' })).toContainText('Cliente e fornecedor')
   await expect(page.getByTestId('lista-clientes').locator('tr', { hasText: 'Studio Pixel' })).toContainText('Jaboticabal/SP')
@@ -38,12 +38,12 @@ test('CRUD de cliente na tela', async ({ page }) => {
   await fee.blur()
   await expect(fee).toHaveValue('1.800,00')
   await page.getByRole('button', { name: 'Salvar alterações' }).click()
-  await expect(page.getByTestId('toast')).toContainText('Cliente atualizado')
+  await expect(page.getByTestId('toast')).toContainText('Cliente e fornecedor atualizado')
   await expect(page.getByTestId('lista-clientes').locator('tr', { hasText: 'Studio Pixel' })).toContainText(/1\.800,00/)
 
   await excluirNaLista(page, 'lista-clientes', 'Studio Pixel').click()
   await page.getByTestId('confirmar-excluir').click()
-  await expect(page.getByTestId('toast')).toContainText('Cliente removido')
+  await expect(page.getByTestId('toast')).toContainText('Cliente e fornecedor removido')
   await expect(page.getByTestId('lista-clientes').getByText('Studio Pixel')).toHaveCount(0)
 
   await excluirNaLista(page, 'lista-clientes', 'Educ').click()

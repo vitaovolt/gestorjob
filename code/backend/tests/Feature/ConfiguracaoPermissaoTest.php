@@ -169,11 +169,17 @@ class ConfiguracaoPermissaoTest extends TestCase
         $this->putJson('/api/v1/configuracao', ['gerente_exclui_tarefas' => true])->assertOk();
 
         Sanctum::actingAs($gerente->fresh());
-        $this->deleteJson("/api/v1/tarefas/{$tarefa->id}")
-            ->assertOk()
+        $this->deleteJson("/api/v1/tarefas/{$tarefa->id}", [
+            'justificativa' => 'Cliente cancelou o job.',
+        ])->assertOk()
             ->assertJsonPath('success', true);
 
         $this->assertDatabaseMissing('tarefas', ['id' => $tarefa->id]);
+        $this->assertDatabaseHas('logs_acoes', [
+            'acao' => 'tarefa.excluir',
+            'user_id' => $gerente->id,
+            'recurso_id' => $tarefa->id,
+        ]);
     }
 
     public function test_nao_exclui_tarefa_com_apontamentos(): void
@@ -198,8 +204,9 @@ class ConfiguracaoPermissaoTest extends TestCase
         ]);
 
         Sanctum::actingAs($admin);
-        $this->deleteJson("/api/v1/tarefas/{$tarefa->id}")
-            ->assertStatus(409)
+        $this->deleteJson("/api/v1/tarefas/{$tarefa->id}", [
+            'justificativa' => 'Queria limpar, mas tem hora.',
+        ])->assertStatus(409)
             ->assertJsonPath('success', false);
 
         $this->assertDatabaseHas('tarefas', ['id' => $tarefa->id]);

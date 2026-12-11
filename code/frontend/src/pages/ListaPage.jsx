@@ -5,7 +5,29 @@ import TaskDrawer from '../components/kanban/TaskDrawer.jsx'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatarData, temPermissao } from '../utils/format'
-import { COLUNAS, PRIORIDADE_LABEL } from './kanbanLabels'
+import { COLUNAS } from './kanbanLabels'
+
+function rotuloGrupo(tarefa, ordenar) {
+  if (ordenar === 'cliente') return tarefa.cliente?.nome_fantasia || 'Sem cliente'
+  if (ordenar === 'servico') return tarefa.servico?.nome || 'Sem serviço'
+  if (!tarefa.prazo_em) return 'Sem prazo'
+  return formatarData(tarefa.prazo_em)
+}
+
+function agrupar(lista, ordenar) {
+  const grupos = []
+  const indice = new Map()
+  for (const tarefa of lista) {
+    const titulo = rotuloGrupo(tarefa, ordenar)
+    if (!indice.has(titulo)) {
+      const grupo = { titulo, itens: [] }
+      indice.set(titulo, grupo)
+      grupos.push(grupo)
+    }
+    indice.get(titulo).itens.push(tarefa)
+  }
+  return grupos
+}
 
 export default function ListaPage() {
   const { user } = useAuth()
@@ -13,12 +35,14 @@ export default function ListaPage() {
   const [tarefas, setTarefas] = useState([])
   const [aberta, setAberta] = useState(null)
   const [visao, setVisao] = useState('todas')
+  const [ordenar, setOrdenar] = useState('data')
   const [busca, setBusca] = useState('')
   const [erro, setErro] = useState('')
   const verAgendadas = user?.papel === 'admin' || user?.papel === 'gerente'
 
-  async function recarregar(filtro = visao) {
-    const params = filtro === 'todas' ? undefined : { visao: filtro }
+  async function recarregar(filtro = visao, ordem = ordenar) {
+    const params = { ordenar: ordem }
+    if (filtro !== 'todas') params.visao = filtro
     const t = await listTarefas(params)
     setTarefas(t.data || [])
   }
@@ -28,7 +52,7 @@ export default function ListaPage() {
       setErro('Não foi possível carregar a lista. Confira se a API está no ar.')
       showToast('Não foi possível carregar as tarefas. Suba a API em :8000.', 'erro')
     })
-  }, [visao])
+  }, [visao, ordenar])
 
   async function abrir(tarefa) {
     try {
@@ -52,10 +76,11 @@ export default function ListaPage() {
   const termo = busca.trim().toLowerCase()
   const filtradas = termo
     ? tarefas.filter((t) => {
-        const hay = `${t.titulo} ${t.cliente?.nome_fantasia || ''}`.toLowerCase()
+        const hay = `${t.titulo} ${t.cliente?.nome_fantasia || ''} ${t.servico?.nome || ''}`.toLowerCase()
         return hay.includes(termo)
       })
     : tarefas
+  const grupos = agrupar(filtradas, ordenar)
 
   return (
     <AppShell
@@ -71,6 +96,19 @@ export default function ListaPage() {
           placeholder="Buscar por tarefa ou cliente"
           className="w-full max-w-sm rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
         />
+        <label className="flex items-center gap-2 text-xs font-extrabold text-[var(--moss)]">
+          Ordenar
+          <select
+            value={ordenar}
+            data-testid="lista-ordenar"
+            onChange={(e) => setOrdenar(e.target.value)}
+            className="rounded-lg border border-[var(--line)] bg-white px-2 py-1 text-sm font-bold text-[var(--ink)]"
+          >
+            <option value="data">Data</option>
+            <option value="cliente">Cliente</option>
+            <option value="servico">Serviço</option>
+          </select>
+        </label>
         {[
           ['todas', 'Todas'],
           ['atrasadas', 'Atrasadas'],
@@ -93,56 +131,46 @@ export default function ListaPage() {
         <span className="text-xs font-bold text-[var(--muted)]">{filtradas.length} tarefa(s)</span>
       </div>
 
-      <div className="overflow-auto rounded-[12px] border border-[var(--line)] bg-white" data-testid="lista-tarefas">
-        <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-[var(--line)] bg-[var(--moss-soft)]/50 text-xs font-extrabold tracking-wide uppercase text-[var(--muted)]">
-              <th className="px-4 py-3">Tarefa</th>
-              <th className="px-4 py-3">Cliente</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Prioridade</th>
-              <th className="px-4 py-3">Prazo</th>
-              <th className="px-4 py-3">Resp.</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtradas.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-[var(--muted)]">
-                  Nenhuma tarefa nesta visão.
-                </td>
-              </tr>
-            ) : (
-              filtradas.map((tarefa) => (
-                <tr
-                  key={tarefa.id}
-                  data-testid={`lista-tarefa-${tarefa.id}`}
-                  data-atrasada={tarefa.atrasada ? 'sim' : 'nao'}
-                  onClick={() => abrir(tarefa)}
-                  className={`cursor-pointer border-b border-[var(--line)] last:border-0 hover:bg-[var(--moss-soft)]/40 ${
-                    tarefa.atrasada ? 'bg-[#b42318]/20' : ''
-                  }`}
-                >
-                  <td className="px-4 py-3">
-                    <strong className="text-[var(--ink)]">{tarefa.titulo}</strong>
-                    {tarefa.atrasada ? (
-                      <span className="ml-2 rounded-full bg-[#fdecea] px-2 py-0.5 text-[10px] font-bold text-[#b42318]">
-                        Atrasado
+      <div className="space-y-4" data-testid="lista-tarefas">
+        {grupos.length === 0 ? (
+          <p className="rounded-[12px] border border-[var(--line)] bg-white px-4 py-10 text-center text-[var(--muted)]">
+            Nenhuma tarefa nesta visão.
+          </p>
+        ) : (
+          grupos.map((grupo) => (
+            <section key={grupo.titulo}>
+              <h2 className="mb-2 text-sm font-extrabold text-[var(--moss)]">{grupo.titulo}</h2>
+              <div className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-white">
+                {grupo.itens.map((tarefa) => (
+                  <button
+                    key={tarefa.id}
+                    type="button"
+                    data-testid={`lista-tarefa-${tarefa.id}`}
+                    data-atrasada={tarefa.atrasada ? 'sim' : 'nao'}
+                    onClick={() => abrir(tarefa)}
+                    className={`flex w-full cursor-pointer items-center gap-3 border-b border-[var(--line)] px-4 py-3 text-left last:border-0 hover:brightness-[0.98] ${
+                      tarefa.atrasada ? 'bg-[#b42318]/15' : 'bg-white'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <strong className="block text-[var(--ink)]">{tarefa.titulo}</strong>
+                      <span className="text-xs text-[var(--muted)]">
+                        {tarefa.cliente?.nome_fantasia || 'Sem cliente'}
+                        {tarefa.servico?.nome ? ` · ${tarefa.servico.nome}` : ''}
                       </span>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3 text-[var(--muted)]">{tarefa.cliente?.nome_fantasia || '—'}</td>
-                  <td className="px-4 py-3">{COLUNAS.find((c) => c.id === tarefa.status)?.label || tarefa.status}</td>
-                  <td className="px-4 py-3">{PRIORIDADE_LABEL[tarefa.prioridade] || tarefa.prioridade}</td>
-                  <td className="px-4 py-3">{formatarData(tarefa.prazo_em)}</td>
-                  <td className="px-4 py-3 text-[var(--muted)]">
-                    {(tarefa.responsaveis || []).map((p) => p.name).join(', ') || '—'}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                    </span>
+                    <span className="shrink-0 text-xs font-bold text-[var(--moss)]">
+                      {COLUNAS.find((c) => c.id === tarefa.status)?.label || tarefa.status}
+                    </span>
+                    <span className="shrink-0 text-xs font-bold text-[var(--muted)]">
+                      {formatarData(tarefa.prazo_em)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))
+        )}
       </div>
 
       {aberta ? (

@@ -1,0 +1,29 @@
+name: Limpar tarefas de produção
+
+# Disparo manual. Só apaga se o texto for APAGAR.
+# Backup no S3 antes. Clientes, serviços, usuários e recorrências ficam.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: Digite APAGAR para limpar todas as tarefas
+        required: true
+        type: string
+
+jobs:
+  limpar:
+    runs-on: [self-hosted, Linux, X64]
+    if: github.event.inputs.confirmar == 'APAGAR'
+    steps:
+      - name: Backup e apagar tarefas
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -e
+          if [ -z "$DEPLOY_PATH" ]; then
+            echo "Secret DEPLOY_PATH não configurado."
+            exit 1
+          fi
+          cd "$DEPLOY_PATH/code/backend"
+          php artisan gestor:backup-postgres
+          php artisan gestor:apagar-tarefas --confirmar

@@ -34,7 +34,9 @@ export const iniciarTimer = (id, fase) => client.post(`/tarefas/${id}/timer`, { 
 export const pausarTimer = (id) => client.post(`/tarefas/${id}/timer/pausar`).then((r) => r.data)
 export const atualizarChecklist = (tarefaId, itemId, feito) =>
   client.put(`/tarefas/${tarefaId}/checklist/${itemId}`, { feito }).then((r) => r.data)
-export const deleteTarefa = (id) => client.delete(`/tarefas/${id}`).then((r) => r.data)
+export const deleteTarefa = (id, justificativa) =>
+  client.delete(`/tarefas/${id}`, { data: { justificativa } }).then((r) => r.data)
+export const entregarParte = (id) => client.post(`/tarefas/${id}/entregar`).then((r) => r.data)
 export const criarComentario = (tarefaId, corpo) =>
   client.post(`/tarefas/${tarefaId}/comentarios`, { corpo }).then((r) => r.data)
 

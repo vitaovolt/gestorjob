@@ -241,7 +241,9 @@ class User extends Authenticatable
 
     public function tarefas(): BelongsToMany
     {
-        return $this->belongsToMany(Tarefa::class, 'tarefa_responsaveis')->withTimestamps();
+        return $this->belongsToMany(Tarefa::class, 'tarefa_responsaveis')
+            ->withTimestamps()
+            ->withPivot('entregue_em');
     }
 
     public function apontamentos(): HasMany

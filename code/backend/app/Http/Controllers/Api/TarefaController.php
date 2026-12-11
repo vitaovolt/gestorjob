@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\EntregarParteTarefa;
 use App\Actions\ExcluirTarefa;
 use App\Actions\IniciarTimer;
 use App\Actions\LancarTarefa;
@@ -21,6 +22,7 @@ use App\Support\ApiResponse;
 use App\Support\Expediente;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class TarefaController extends Controller
@@ -47,9 +49,10 @@ class TarefaController extends Controller
             ->visiveisPara($user)
             ->filtrarVisao($request->string('visao')->toString() ?: null)
             ->with(['cliente', 'servico', 'responsaveis', 'checklistItens', 'apontamentosAbertos'])
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
-            ->when($request->filled('cliente_id'), fn ($q) => $q->where('cliente_id', $request->integer('cliente_id')))
-            ->orderBy('prazo_em')
+            ->when($request->filled('status'), fn ($q) => $q->where('tarefas.status', $request->string('status')))
+            ->when($request->filled('cliente_id'), fn ($q) => $q->where('tarefas.cliente_id', $request->integer('cliente_id')));
+        $this->ordenarLista($tarefas, $request->string('ordenar')->toString() ?: null);
+        $tarefas = $tarefas
             ->get()
             ->each(fn (Tarefa $tarefa) => $tarefa->carregarParaApi($userId, $fin));
 
@@ -141,9 +144,20 @@ class TarefaController extends Controller
     public function destroy(Request $request, Tarefa $tarefa, ExcluirTarefa $excluirTarefa): JsonResponse
     {
         $this->authorize('delete', $tarefa);
+        $justificativa = trim((string) $request->input('justificativa', ''));
+        if ($justificativa === '') {
+            throw ValidationException::withMessages([
+                'justificativa' => 'Diga por que está excluindo a tarefa.',
+            ]);
+        }
+        if (mb_strlen($justificativa) > 1000) {
+            throw ValidationException::withMessages([
+                'justificativa' => 'A justificativa pode ter no máximo 1000 caracteres.',
+            ]);
+        }
 
         try {
-            $excluirTarefa->handle($tarefa);
+            $excluirTarefa->handle($tarefa, $justificativa);
         } catch (HttpException $e) {
             if ($e->getStatusCode() === 409) {
                 return $this->fail($e->getMessage(), [], 409);
@@ -174,6 +188,16 @@ class TarefaController extends Controller
         return $this->ok($tarefa, 'Timer pausado');
     }
 
+    public function entregar(Request $request, Tarefa $tarefa, EntregarParteTarefa $entregarParte): JsonResponse
+    {
+        $this->authorize('update', $tarefa);
+        $entregarParte->handle($tarefa, $request->user());
+        [$userId, $fin] = $this->flagsApi($request);
+        $tarefa->refresh()->load(['anexos.user'])->carregarParaApi($userId, $fin, true);
+
+        return $this->ok($tarefa, 'Parte entregue');
+    }
+
     public function checklist(
         AlternarChecklistRequest $request,
         Tarefa $tarefa,
@@ -197,5 +221,28 @@ class TarefaController extends Controller
         $tarefa->refresh()->load(['anexos.user'])->carregarParaApi($userId, $fin, true);
 
         return $this->ok($tarefa, 'Checklist atualizado');
+    }
+
+    private function ordenarLista($query, ?string $ordenar): void
+    {
+        if ($ordenar === 'cliente') {
+            $query->leftJoin('clientes', 'clientes.id', '=', 'tarefas.cliente_id')
+                ->select('tarefas.*')
+                ->orderBy('clientes.nome_fantasia')
+                ->orderByRaw('tarefas.prazo_em asc nulls last');
+
+            return;
+        }
+
+        if ($ordenar === 'servico') {
+            $query->leftJoin('servicos', 'servicos.id', '=', 'tarefas.servico_id')
+                ->select('tarefas.*')
+                ->orderByRaw('servicos.nome asc nulls last')
+                ->orderByRaw('tarefas.prazo_em asc nulls last');
+
+            return;
+        }
+
+        $query->orderByRaw('tarefas.prazo_em asc nulls last')->orderBy('tarefas.titulo');
     }
 }

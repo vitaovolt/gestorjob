@@ -70,6 +70,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::delete('/tarefas/{tarefa}/anexos/{anexo}', [AnexoController::class, 'destroy']);
         Route::post('/tarefas/{tarefa}/timer', [TarefaController::class, 'iniciarTimer']);
         Route::post('/tarefas/{tarefa}/timer/pausar', [TarefaController::class, 'pausarTimer']);
+        Route::post('/tarefas/{tarefa}/entregar', [TarefaController::class, 'entregar']);
         Route::put('/tarefas/{tarefa}/checklist/{item}', [TarefaController::class, 'checklist']);
         Route::post('/tarefas/{tarefa}/comentarios', [ComentarioController::class, 'store']);
 

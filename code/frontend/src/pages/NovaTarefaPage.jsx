@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
+  createCliente,
+  createServico,
   createTarefa,
   listClientes,
   listColaboradores,
@@ -14,7 +16,7 @@ import CampoArquivo from '../components/ui/CampoArquivo.jsx'
 import CampoData from '../components/ui/CampoData.jsx'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { temPermissao } from '../utils/format'
+import { podeGerirCadastros, temPermissao } from '../utils/format'
 import { dateBRToISO, isoToDateBR } from '../utils/masks'
 
 const DIAS = [
@@ -43,6 +45,11 @@ export default function NovaTarefaPage() {
   const { showToast } = useToast()
   const submittingRef = useRef(false)
   const podeAlocar = temPermissao(user, 'alocar_responsaveis')
+  const podeCadastrar = podeGerirCadastros(user)
+  const [cadastro, setCadastro] = useState(null)
+  const [nomeRapido, setNomeRapido] = useState('')
+  const [cadastroBusy, setCadastroBusy] = useState(false)
+  const cadastroRef = useRef(false)
   const [clientes, setClientes] = useState([])
   const [servicos, setServicos] = useState([])
   const [colaboradores, setColaboradores] = useState([])
@@ -99,6 +106,59 @@ export default function NovaTarefaPage() {
         ? atual.responsavel_ids.filter((x) => x !== n)
         : [...atual.responsavel_ids, n],
     }))
+  }
+
+  function onClienteChange(event) {
+    if (event.target.value === '__novo__') {
+      setNomeRapido('')
+      setCadastro('cliente')
+      return
+    }
+    setCampo('cliente_id', event.target.value)
+  }
+
+  function onServicoChange(event) {
+    if (event.target.value === '__novo__') {
+      setNomeRapido('')
+      setCadastro('servico')
+      return
+    }
+    setCampo('servico_id', event.target.value)
+  }
+
+  async function onCadastroRapido(event) {
+    event.preventDefault()
+    const nome = nomeRapido.trim()
+    if (!nome || cadastroRef.current) return
+    cadastroRef.current = true
+    setCadastroBusy(true)
+    try {
+      if (cadastro === 'cliente') {
+        const payload = await createCliente({ nome_fantasia: nome, eh_cliente: true })
+        const novo = payload.data
+        setClientes((lista) =>
+          [...lista, novo].sort((a, b) => a.nome_fantasia.localeCompare(b.nome_fantasia, 'pt-BR')),
+        )
+        setCampo('cliente_id', String(novo.id))
+        showToast('Cliente cadastrado')
+      } else {
+        const payload = await createServico({ nome })
+        const novo = payload.data
+        setServicos((lista) => [...lista, novo].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')))
+        setCampo('servico_id', String(novo.id))
+        showToast('Serviço cadastrado')
+      }
+      setCadastro(null)
+      setNomeRapido('')
+    } catch (err) {
+      const msg = err.response?.data?.errors?.nome_fantasia?.[0]
+        || err.response?.data?.errors?.nome?.[0]
+        || err.response?.data?.message
+        || 'Não foi possível cadastrar.'
+      showToast(msg, 'erro')
+    }
+    cadastroRef.current = false
+    setCadastroBusy(false)
   }
 
   function onArquivos(lista) {
@@ -214,10 +274,11 @@ export default function NovaTarefaPage() {
             Cliente
             <select
               value={form.cliente_id}
-              onChange={(e) => setCampo('cliente_id', e.target.value)}
+              onChange={onClienteChange}
               className={campo}
               data-testid="tarefa-cliente"
             >
+              {podeCadastrar ? <option value="__novo__">Cadastrar cliente…</option> : null}
               {clientes.map((c) => (
                 <option key={c.id} value={c.id}>{c.nome_fantasia}</option>
               ))}
@@ -227,11 +288,12 @@ export default function NovaTarefaPage() {
             Serviço
             <select
               value={form.servico_id}
-              onChange={(e) => setCampo('servico_id', e.target.value)}
+              onChange={onServicoChange}
               className={campo}
               data-testid="tarefa-servico"
             >
               <option value="">Sem serviço</option>
+              {podeCadastrar ? <option value="__novo__">Cadastrar serviço…</option> : null}
               {servicos.map((s) => (
                 <option key={s.id} value={s.id}>{s.nome}</option>
               ))}
@@ -352,6 +414,48 @@ export default function NovaTarefaPage() {
 
         <div className="sticky bottom-0 mt-6 border-t border-[var(--line)] bg-white pt-4">{botoesSalvar()}</div>
       </form>
+      {cadastro ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4">
+          <form
+            onSubmit={onCadastroRapido}
+            data-testid="cadastro-rapido"
+            className="w-full max-w-sm rounded-[12px] border border-[var(--line)] bg-white p-5"
+          >
+            <p className="m-0 font-extrabold text-[var(--moss)]">
+              {cadastro === 'cliente' ? 'Novo cliente' : 'Novo serviço'}
+            </p>
+            <label className="mt-3 block text-sm font-bold text-[var(--moss)]">
+              Nome
+              <input
+                value={nomeRapido}
+                onChange={(e) => setNomeRapido(e.target.value)}
+                data-testid="cadastro-rapido-nome"
+                className={campo}
+                autoFocus
+                required
+              />
+            </label>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={cadastroBusy}
+                onClick={() => setCadastro(null)}
+                className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                data-testid="cadastro-rapido-salvar"
+                disabled={cadastroBusy || !nomeRapido.trim()}
+                className="rounded-lg bg-[var(--orange)] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-70"
+              >
+                {cadastroBusy ? 'Processando…' : 'Salvar'}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </AppShell>
   )
 }
