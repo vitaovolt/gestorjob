@@ -1,0 +1,29 @@
+name: Limpar registros de teste
+
+# Disparo manual. Apaga só o que começa com ZZ Tarefa, ZZ Servico ou ZZ Teste.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: Digite ZZ para apagar os registros do teste
+        required: true
+        type: string
+
+jobs:
+  limpar:
+    runs-on: [self-hosted, Linux, X64]
+    if: github.event.inputs.confirmar == 'ZZ'
+    steps:
+      - name: Apagar registros ZZ
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -e
+          if [ -z "$DEPLOY_PATH" ]; then
+            echo "Secret DEPLOY_PATH não configurado."
+            exit 1
+          fi
+          cd "$DEPLOY_PATH/code/backend"
+          php artisan gestor:apagar-prefixo "ZZ Tarefa" --confirmar
+          php artisan gestor:apagar-prefixo "ZZ Servico" --confirmar
+          php artisan gestor:apagar-prefixo "ZZ Teste" --confirmar

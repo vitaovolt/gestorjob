@@ -149,6 +149,50 @@ class CorrecaoDezembroTest extends TestCase
         $this->assertDatabaseHas('logs_acoes', ['acao' => 'tarefa.apagar_todas']);
     }
 
+    public function test_prefixo_curto_falha_e_com_confirmar_apaga_so_o_teste_com_hora(): void
+    {
+        ['empresa' => $empresa, 'admin' => $admin, 'cliente' => $cliente, 'tarefa' => $tarefa] = $this->cenario();
+        $testeCliente = Cliente::factory()->create([
+            'empresa_id' => $empresa->id,
+            'nome_fantasia' => 'ZZ Teste 12dez',
+        ]);
+        $testeServico = Servico::factory()->create([
+            'empresa_id' => $empresa->id,
+            'nome' => 'ZZ Servico 12dez',
+        ]);
+        $teste = Tarefa::factory()->create([
+            'empresa_id' => $empresa->id,
+            'cliente_id' => $testeCliente->id,
+            'servico_id' => $testeServico->id,
+            'titulo' => 'ZZ Tarefa entrega',
+            'status' => 'execucao',
+        ]);
+        Apontamento::query()->create([
+            'empresa_id' => $empresa->id,
+            'tarefa_id' => $teste->id,
+            'user_id' => $admin->id,
+            'fase' => 'producao',
+            'iniciado_em' => now()->subMinute(),
+            'encerrado_em' => now(),
+            'segundos' => 40,
+            'custo_hora_snapshot' => 90,
+        ]);
+
+        $this->artisan('gestor:apagar-prefixo', ['prefixo' => 'ZZ'])->assertFailed();
+        $this->artisan('gestor:apagar-prefixo', ['prefixo' => 'ZZ '])->assertSuccessful();
+        $this->assertDatabaseHas('tarefas', ['id' => $teste->id]);
+
+        $this->artisan('gestor:apagar-prefixo', ['prefixo' => 'ZZ ', '--confirmar' => true])->assertSuccessful();
+
+        $this->assertDatabaseMissing('tarefas', ['id' => $teste->id]);
+        $this->assertDatabaseMissing('apontamentos', ['tarefa_id' => $teste->id]);
+        $this->assertDatabaseMissing('clientes', ['id' => $testeCliente->id]);
+        $this->assertDatabaseMissing('servicos', ['id' => $testeServico->id]);
+        $this->assertDatabaseHas('tarefas', ['id' => $tarefa->id]);
+        $this->assertDatabaseHas('clientes', ['id' => $cliente->id]);
+        $this->assertDatabaseHas('logs_acoes', ['acao' => 'teste.apagar_prefixo']);
+    }
+
     /**
      * @return array{admin: User, colab: User, empresa: Empresa, cliente: Cliente, alfa: Cliente, zeta: Cliente, tarefa: Tarefa}
      */
